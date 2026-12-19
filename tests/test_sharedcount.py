@@ -77,10 +77,16 @@ class RequestTests(unittest.TestCase):
                 self.assertEqual(method(), {'path': path})
                 self.assertEqual(self.server.calls.pop(), ('GET', path, params, b''))
 
+    def test_stub_records_blank_and_valueless_fields(self):
+        self.server.handle('GET', '/v1.0?x=1&&flag&empty=&x=2&', b'')
+        params = {'x': ['1', '2'], 'flag': [''], 'empty': ['']}
+        self.assertEqual(self.server.calls.pop(), ('GET', '/v1.0', params, b''))
+
     def test_lookup_round_trip(self):
         self.client.apiToken = 'a+b &c=é#%20'
         for url in [
             'https://example.org',
+            'https://example.org/?x=1&&flag&empty=&x=2&',
             'https://example.org/?x=1&y=a=b?c&x=2#fragment&apikey=another',
             'https://example.org/a%2Fb?escaped=%26%3D%23%2B%20&literal=%25',
             'https://例子.测试/été au café?q=一+二 &emoji=🌍#résumé',

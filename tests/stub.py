@@ -21,7 +21,7 @@ class Stub:
 
     def handle(self, method, target, body):
         parts = urlsplit(target)
-        query = parse_qs(parts.query, keep_blank_values=True, strict_parsing=True)
+        query = parse_qs(parts.query, keep_blank_values=True)
         self.calls.append((method, parts.path, query, body))
         return self.reply(method, parts.path)
 
