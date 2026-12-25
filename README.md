@@ -1,13 +1,14 @@
 # SharedCount Python SDK
 
 A synchronous Python client for SharedCount's `/v1.0` API. It runs in your
-application and supports URL lookups, account information, service status
-and bulk jobs. Version 0.1 requires Python 3.9+ and Requests.
+application and supports Facebook and Pinterest counts, account information,
+service status and bulk jobs. Version 1.0.0 requires Python 3.9+ and Requests.
 
-## Install from a checkout
+## Installation
 
-Run these commands in the repository root. They install this checkout and
-its dependencies. Registry availability has not been verified.
+The PyPI package is [`sharedcount`](https://pypi.org/project/sharedcount/).
+`python -m pip install sharedcount` installs the latest published release.
+To try 1.0.0 before publication, run these commands in the repository root.
 
 ```sh
 python3 -m venv .venv
@@ -39,12 +40,15 @@ with SharedCountApi(os.environ["SHAREDCOUNT_API_KEY"], timeout=10) as client:
     counts = client.get(urls[0])
     quota = client.quota()
     submitted = client.bulkPost(urls)
-    if isinstance(submitted, dict) and isinstance(submitted.get("bulk_id"), str):
-        first_poll = client.bulkGet(submitted["bulk_id"])
+    bulk_id = submitted.get("bulk_id") if isinstance(submitted, dict) else None
+    first_poll = None
+    if isinstance(bulk_id, str) and bulk_id:
+        first_poll = client.bulkGet(bulk_id)
 ```
 
-Check returned JSON for API errors before using it. Each `bulkGet` makes one
-poll. A job may still be processing.
+Check returned JSON for API errors before using it. If all submitted URLs are
+invalid, `bulk_id` is an empty string and there is no job to poll. Each
+`bulkGet` makes one poll. A job may still be processing.
 
 - `SharedCountApi(apiToken, subDomain='api', timeout=30)` defaults to
   `https://api.sharedcount.com/v1.0`. The original one- and two-argument
@@ -65,6 +69,8 @@ poll. A job may still be processing.
 
 All methods return the decoded JSON value unchanged, including lists,
 scalars, `null` (Python `None`) and JSON errors on HTTP 4xx or 5xx.
+Lookups can return zero counts or unavailable data for Facebook and
+Pinterest. Unknown and historical fields pass through as ordinary dictionary keys.
 An empty or invalid JSON response raises `ValueError` with the operation
 and HTTP status. Invalid argument types also raise `ValueError`.
 
@@ -92,4 +98,4 @@ is still available. Installed applications should use `from sharedcount import
 SharedCountApi`. See [architecture and release notes](docs/architecture.md)
 for the endpoint map, compatibility changes and local build checks.
 
-[MIT license](LICENSE.txt)
+[Changelog](CHANGELOG.md) · [MIT license](LICENSE)

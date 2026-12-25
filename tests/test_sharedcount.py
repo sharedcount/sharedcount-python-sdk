@@ -56,6 +56,33 @@ class CompatibilityTests(unittest.TestCase):
                     client.get(None)
             close.assert_called_once_with()
 
+    def test_context_returns_client_and_closes_on_success(self):
+        client = SharedCountApi('example')
+        with patch.object(client._session, 'close') as close:
+            with client as entered:
+                self.assertIs(entered, client)
+                close.assert_not_called()
+            close.assert_called_once_with()
+
+    def test_explicit_none_timeout_is_forwarded(self):
+        with stub_server() as server, SharedCountApi('example', timeout=None) as client:
+            client.url = server.base_url
+            with patch.object(client._session, 'request', wraps=client._session.request) as request:
+                self.assertEqual(client.status(), {'path': '/v1.0/status'})
+                self.assertIsNone(request.call_args.kwargs['timeout'])
+
+    def test_invalid_timeouts_are_rejected_by_requests(self):
+        # Keep Requests' adapter validation active even when sockets are unavailable.
+        for timeout in (0, -1, 'invalid'):
+            with self.subTest(timeout=timeout), SharedCountApi('example', timeout=timeout) as client:
+                client.url = 'http://127.0.0.1/v1.0'
+                client._session.trust_env = False
+                self.assertEqual(client.timeout, timeout)
+                with patch('urllib3.connectionpool.HTTPConnectionPool.urlopen') as urlopen:
+                    with self.assertRaisesRegex(ValueError, '(?i)timeout'):
+                        client.status()
+                    urlopen.assert_not_called()
+
 
 class RequestTests(unittest.TestCase):
     def setUp(self):
@@ -117,6 +144,12 @@ class RequestTests(unittest.TestCase):
         self.client.bulkPost([])
         self.assertEqual(self.server.calls, [('POST', '/v1.0/bulk', {'apikey': ['example']}, b'')])
 
+    def test_usage_preserves_enabled_overages_as_integer(self):
+        self.server.reply = lambda method, path: (200, b'{"2026-12-26":{"allow_overages":1}}')
+        value = self.client.usage()['2026-12-26']['allow_overages']
+        self.assertIs(type(value), int)
+        self.assertEqual(value, 1)
+
     def test_json_returns_unchanged_including_http_errors(self):
         for status, value in [
             (200, None), (200, 7), (200, 'ok'), (200, False),
@@ -146,27 +179,38 @@ class RequestTests(unittest.TestCase):
             self.client.status()
             self.assertEqual(request.call_args.kwargs['timeout'], 1.5)
 
-    def test_example_skips_poll_on_submission_error(self):
-        self.server.reply = lambda method, path: (429, b'{"error":"quota"}')
-        result = run(self.client)
-        self.assertEqual(result['submission'], {'error': 'quota'})
-        self.assertIsNone(result['batch'])
-        self.assertFalse(any(method == 'GET' and path == '/v1.0/bulk'
-                             for method, path, _, _ in self.server.calls))
+    def test_example_skips_poll_without_a_job(self):
+        for status, submission in [
+            (429, {'error': 'quota'}),
+            (200, {'count': 0, 'bulk_id': '', 'error': {'Failed urls': 'bad url, '}}),
+            (200, {'bulk_id': 123}),
+        ]:
+            with self.subTest(submission=submission):
+                self.server.calls.clear()
+                self.server.reply = lambda method, path: (status, json.dumps(submission).encode())
+                result = run(self.client)
+                self.assertEqual(result['submission'], submission)
+                self.assertIsNone(result['batch'])
+                self.assertFalse(any(method == 'GET' and path == '/v1.0/bulk'
+                                     for method, path, _, _ in self.server.calls))
 
     def test_transport_failures_omit_request_details(self):
-        for failure, expected in [
-            (requests.ReadTimeout, requests.Timeout),
-            (requests.ConnectTimeout, requests.Timeout),
-            (requests.ConnectionError, requests.ConnectionError),
-            (requests.TooManyRedirects, requests.RequestException),
+        for failure, expected, message in [
+            (requests.Timeout, requests.Timeout, 'timed out'),
+            (requests.ReadTimeout, requests.Timeout, 'timed out'),
+            (requests.ConnectTimeout, requests.Timeout, 'timed out'),
+            (requests.ConnectionError, requests.ConnectionError, 'connection failed'),
+            (requests.RequestException, requests.RequestException, 'failed (RequestException)'),
+            (requests.TooManyRedirects, requests.RequestException, 'failed (TooManyRedirects)'),
         ]:
             with self.subTest(failure=failure):
-                with patch.object(self.client._session, 'request', side_effect=failure('private')):
+                error = failure(f'/v1.0/usage?apikey={self.client.apiToken}')
+                with patch.object(self.client._session, 'request', side_effect=error):
                     with self.assertRaises(expected) as caught:
                         self.client.usage()
-                self.assertIn('SharedCount GET /v1.0/usage', str(caught.exception))
-                self.assertNotIn('private', str(caught.exception))
+                self.assertIs(type(caught.exception), expected)
+                self.assertEqual(str(caught.exception), f'SharedCount GET /v1.0/usage {message}')
+                self.assertNotIn(self.client.apiToken, str(caught.exception))
                 self.assertTrue(caught.exception.__suppress_context__)
 
 

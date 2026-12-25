@@ -4,16 +4,17 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sharedcount"
-version = "0.1"
+version = "1.0.0"
 description = "Python client for the SharedCount v1.0 API"
 readme = "README.md"
 requires-python = ">=3.9"
 license = "MIT"
-license-files = ["LICENSE.txt"]
-authors = [{name = "Sharedcount"}]
+license-files = ["LICENSE", "LICENSE.txt"]
+authors = [{name = "SharedCount"}]
+keywords = ["sharedcount", "social", "facebook", "pinterest", "api", "sdk"]
 dependencies = ["requests>=2.32.4,<3"]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.9",
@@ -25,7 +26,14 @@ classifiers = [
 ]
 
 [project.urls]
+Homepage = "https://www.sharedcount.com/"
 Repository = "https://github.com/sharedcount/sharedcount-python-sdk"
+Issues = "https://github.com/sharedcount/sharedcount-python-sdk/issues"
+Changelog = "https://github.com/sharedcount/sharedcount-python-sdk/blob/master/CHANGELOG.md"
 
 [tool.setuptools]
 packages = ["sharedcount"]
+
+[tool.coverage.run]
+branch = true
+source = ["sharedcount", "lib"]

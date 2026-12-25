@@ -13,23 +13,25 @@ import requests
 class Stub:
     def __init__(self):
         self.calls = []
+        self.last_content_type = None
 
     def reply(self, method, path):
         if method == 'POST' and path == '/v1.0/bulk':
             return 200, b'{"bulk_id":"example-job"}'
         return 200, json.dumps({'path': path}).encode('utf-8')
 
-    def handle(self, method, target, body):
+    def handle(self, method, target, body, content_type=None):
         parts = urlsplit(target)
         query = parse_qs(parts.query, keep_blank_values=True)
         self.calls.append((method, parts.path, query, body))
+        self.last_content_type = content_type
         return self.reply(method, parts.path)
 
     def send(self, request, **kwargs):
         # Socket-restricted environments can still exercise Requests' prepared URL and body.
         response = requests.Response()
         response.status_code, response._content = self.handle(
-            request.method, request.path_url, request.body or b''
+            request.method, request.path_url, request.body or b'', request.headers.get('Content-Type')
         )
         return response
 
@@ -41,7 +43,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def handle_request(self):
         body = self.rfile.read(int(self.headers.get('Content-Length', 0)))
-        status, data = self.server.stub.handle(self.command, self.path, body)
+        status, data = self.server.stub.handle(
+            self.command, self.path, body, self.headers.get('Content-Type')
+        )
         self.send_response(status)
         self.send_header('Content-Type', 'application/json')
         self.send_header('Content-Length', str(len(data)))
