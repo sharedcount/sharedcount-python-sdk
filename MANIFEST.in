@@ -1,4 +1,6 @@
+include CHANGELOG.md
 include docs/architecture.md
 recursive-include examples *.py
 recursive-include lib *.py
 recursive-include tests *.py
+recursive-include tests/fixtures/v1 *.json *.txt

@@ -38,10 +38,13 @@ also includes the compatibility module, examples, docs and tests.
 Tokens, lookup URLs and bulk IDs must be strings. Bulk input must be a
 list. As before, each element is converted with `str()` and joined with a
 single newline, with no extra terminator. An empty list sends an empty body.
+The shared fixture manifest describes bulk submissions as `text/plain`.
+For compatibility, the Python client sends the UTF-8 bytes without a
+`Content-Type` header.
 
-## Errors and compatibility changes in 0.1
+## Errors and compatibility changes in 1.0.0
 
-The version is unchanged for this maintenance refactor.
+Version 1.0.0 follows 0.8 on [PyPI](https://pypi.org/project/sharedcount/).
 
 - Packaging now uses setuptools and `pyproject.toml` with Python 3.9+
   and Requests 2.32.4 or newer in the 2.x series. The old distutils files
@@ -53,8 +56,10 @@ The version is unchanged for this maintenance refactor.
   so the body length includes all UTF-8 bytes.
 - The optional third constructor argument and writable `timeout` default
   to 30 seconds per connect and read inactivity interval. Previously calls
-  could wait indefinitely. Use `close()` or the context manager to release
-  the new session.
+  could wait indefinitely. The SDK passes explicit values to Requests.
+  `None` disables the timeout. Zero, negative numbers and non-numeric
+  strings raise `ValueError` at request time. Use `close()` or the context
+  manager to release the session.
 - HTTP error JSON still passes through unchanged. There is no
   `raise_for_status()` or response wrapper. Empty or malformed JSON now
   raises a plain `ValueError` identifying the operation and HTTP status.
@@ -69,14 +74,17 @@ The version is unchanged for this maintenance refactor.
 ## Testing and release checks
 
 Run `python -m unittest discover -v` from the repository root.
-`tests/stub.py` records methods, paths, parsed parameters and body bytes
+`tests/stub.py` records methods, paths, parsed parameters, content type and body bytes
 from a threaded loopback server. If socket creation raises `PermissionError`,
 the same fixture receives prepared Requests objects via a mocked adapter.
+`tests/test_fixtures_v1.py` replays the shared [v1 corpus](../tests/fixtures/v1/manifest.json)
+across all seven operations. SharedCount serves Facebook and Pinterest.
+The historical Reddit field exercises pass-through of unknown keys.
 `tests/test_sharedcount.py` also simulates transport exceptions and checks
 the timeout passed for every method. `examples/__main__.py` runs
 `examples.run(client)` against the fixture.
 
-CI checks syntax, unit tests and the demo on Python 3.9 through 3.13 for
+CI checks syntax, unit tests and the demo on Python 3.9 through 3.14 for
 pushes and pull requests. A Python 3.14 job builds the sdist and a wheel
 from it, installs the wheel in a fresh environment and checks the import
 with the working directory excluded. To repeat this in a clean checkout

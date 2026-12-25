@@ -8,10 +8,11 @@ def run(client):
     ]
     counts = client.get(urls[0])
     submission = client.bulkPost(urls)
-    # API errors can also be JSON. Poll once only if a job was created.
+    # If all URLs are invalid, the API returns an empty bulk_id.
+    bulk_id = submission.get('bulk_id') if isinstance(submission, dict) else None
     batch = None
-    if isinstance(submission, dict) and isinstance(submission.get('bulk_id'), str):
-        batch = client.bulkGet(submission['bulk_id'])
+    if isinstance(bulk_id, str) and bulk_id:
+        batch = client.bulkGet(bulk_id)
     return {
         'counts': counts,
         'submission': submission,
