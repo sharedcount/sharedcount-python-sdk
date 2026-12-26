@@ -1,0 +1,211 @@
+name: Publish to PyPI
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag (e.g. 1.0.0 or v1.0.0)
+        type: string
+        required: true
+      confirm:
+        description: Type publish to confirm
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+# Serialize both entry points, even when they refer to different tags.
+concurrency:
+  group: publish-sharedcount-pypi
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+      sha: ${{ steps.verify.outputs.sha }}
+      version: ${{ steps.verify.outputs.version }}
+    steps:
+      - name: Validate the event and tag before checkout
+        id: resolve
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          PRERELEASE: ${{ github.event.release.prerelease }}
+          DRAFT: ${{ github.event.release.draft }}
+          INPUT_TAG: ${{ inputs.tag }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          set -euo pipefail
+          case "$GITHUB_EVENT_NAME" in
+            release)
+              if [[ "$PRERELEASE" != false || "$DRAFT" != false ]]; then
+                echo "::error::Only final, published releases are eligible."
+                exit 1
+              fi
+              tag="$RELEASE_TAG"
+              ;;
+            workflow_dispatch)
+              # Bash compares case-sensitively, unlike GitHub expression equality.
+              if [[ "$CONFIRM" != publish || "$GITHUB_REF" != refs/heads/master ]]; then
+                echo "::error::Dispatch from master and enter exactly 'publish'."
+                exit 1
+              fi
+              tag="$INPUT_TAG"
+              ;;
+            *) exit 1 ;;
+          esac
+          export LC_ALL=C
+          if [[ ! "$tag" =~ ^[A-Za-z0-9._-]+$ ]] || ! git check-ref-format "refs/tags/$tag"; then
+            echo "::error::Invalid release tag."
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      # Fully qualify the tag to avoid a same-named branch. Ancestry needs full history.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ steps.resolve.outputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify tag, master ancestry and project version
+        id: verify
+        env:
+          TAG: ${{ steps.resolve.outputs.tag }}
+        run: |
+          set -euo pipefail
+          git show-ref --verify --quiet "refs/tags/$TAG"
+          sha=$(git rev-parse --verify "refs/tags/${TAG}^{commit}")
+          if [[ "$(git rev-parse HEAD)" != "$sha" ]]; then
+            echo "::error::Checkout does not match the tagged commit."
+            exit 1
+          fi
+          # Keep the build commit aligned with the commit named in provenance.
+          if [[ "$sha" != "$GITHUB_SHA" ]]; then
+            if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+              echo "::error::For manual dispatch, the tag must point at the current master commit. Otherwise, use the GitHub Release path."
+            else
+              echo "::error::Tag no longer matches the published release."
+            fi
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$sha" refs/remotes/origin/master; then
+            echo "::error::Release commit is outside master history."
+            exit 1
+          fi
+          # Read data without importing any code from the checkout.
+          python3 -I - <<'PY'
+          import os
+          import tomllib
+
+          with open("pyproject.toml", "rb") as project:
+              version = tomllib.load(project)["project"]["version"]
+          if os.environ["TAG"] not in (version, "v" + version):
+              raise SystemExit("Tag does not match the version in pyproject.toml")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print(f"version={version}", file=output)
+          PY
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+  # Use the verified commit for all subsequent checkouts, even if the tag moves.
+  test:
+    needs: guard
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.9', '3.10', '3.11', '3.12', '3.13', '3.14']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.guard.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: python -m pip install .
+      - run: python -m compileall -q sharedcount lib examples tests
+      - run: python -m unittest discover -v
+      - run: python -m examples
+
+  build:
+    needs: [guard, test]
+    runs-on: ubuntu-24.04
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.guard.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+      - run: python -m pip install build twine
+      - run: python -m build
+      - run: python -m twine check --strict dist/*
+      - name: Check wheel and source distribution metadata
+        env:
+          VERSION: ${{ needs.guard.outputs.version }}
+        run: |
+          python -I - <<'PY'
+          import os
+          import tarfile
+          import zipfile
+          from email.parser import BytesParser
+          from pathlib import Path
+
+          def check_metadata(data):
+              metadata = BytesParser().parsebytes(data, headersonly=True)
+              for field, expected in (("Name", "sharedcount"), ("Version", os.environ["VERSION"])):
+                  if metadata.get_all(field) != [expected]:
+                      raise SystemExit(f"Expected exactly one {field} field with value {expected}")
+
+          dist = Path("dist")
+          wheel, = dist.glob("*.whl")
+          sdist, = dist.glob("*.tar.gz")
+          if set(dist.iterdir()) != {wheel, sdist}:
+              raise SystemExit("Unexpected files in dist/")
+          with zipfile.ZipFile(wheel) as archive:
+              info, = (n for n in archive.namelist() if n.endswith(".dist-info/METADATA"))
+              check_metadata(archive.read(info))
+          with tarfile.open(sdist) as archive:
+              info, = (n for n in archive.getnames() if n.count("/") == 1 and n.endswith("/PKG-INFO"))
+              check_metadata(archive.extractfile(info).read())
+          PY
+      - name: Verify the installed wheel outside the checkout's import path
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install dist/*.whl
+          .venv/bin/python -m pip check
+          .venv/bin/python -I -c 'from sharedcount import SharedCountApi'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        with:
+          name: sharedcount-dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 3
+
+  # Only this environment-gated job can request OIDC tokens. Never run project code here.
+  publish:
+    name: Publish ${{ needs.guard.outputs.tag }} at ${{ needs.guard.outputs.sha }}
+    needs: [guard, build]
+    runs-on: ubuntu-24.04
+    environment:
+      name: pypi
+      url: https://pypi.org/p/sharedcount
+    permissions:
+      id-token: write
+    steps:
+      # Select the immutable artifact from this build, including on a job retry.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          merge-multiple: true
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
