@@ -100,4 +100,5 @@ python -m venv .venv-wheel
 ```
 
 Inspect the archives and MIT license before any release decision. These
-checks are local to the build environment. There is no publishing step.
+checks are local to the build environment. For the separate PyPI publishing
+workflow, see the [release guide](https://github.com/sharedcount/sharedcount-python-sdk/blob/master/docs/RELEASING.md).

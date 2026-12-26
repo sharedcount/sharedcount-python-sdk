@@ -98,4 +98,4 @@ is still available. Installed applications should use `from sharedcount import
 SharedCountApi`. See [architecture and release notes](docs/architecture.md)
 for the endpoint map, compatibility changes and local build checks.
 
-[Changelog](CHANGELOG.md) · [MIT license](LICENSE)
+[Release guide](https://github.com/sharedcount/sharedcount-python-sdk/blob/master/docs/RELEASING.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE)
