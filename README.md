@@ -7,8 +7,9 @@ service status and bulk jobs. Version 1.0.0 requires Python 3.9+ and Requests.
 ## Installation
 
 The PyPI package is [`sharedcount`](https://pypi.org/project/sharedcount/).
-`python -m pip install sharedcount` installs the latest published release.
-To try 1.0.0 before publication, run these commands in the repository root.
+`python -m pip install sharedcount` installs the latest compatible published
+release, which may differ from this checkout. To use the 1.0.0 code shown
+here, run these commands in the repository root.
 
 ```sh
 python3 -m venv .venv
@@ -18,7 +19,7 @@ python -I -c 'from sharedcount import SharedCountApi'
 ```
 
 For an offline tour, run `python -m examples` from the checkout. It starts
-a local stub, runs [all seven operations](examples/__init__.py) with a dummy
+a local stub, runs [all seven operations](https://github.com/sharedcount/sharedcount-python-sdk/blob/master/examples/__init__.py) with a dummy
 key and prints sample responses. It requires no SharedCount account.
 
 ## Use the client
@@ -46,9 +47,11 @@ with SharedCountApi(os.environ["SHAREDCOUNT_API_KEY"], timeout=10) as client:
         first_poll = client.bulkGet(bulk_id)
 ```
 
-Check returned JSON for API errors before using it. If all submitted URLs are
-invalid, `bulk_id` is an empty string and there is no job to poll. Each
-`bulkGet` makes one poll. A job may still be processing.
+Check returned JSON for API errors before using it. A partial submission can
+return both a `bulk_id` for accepted URLs and `error["Failed urls"]` for
+rejected ones. If all submitted URLs are invalid, `bulk_id` is an empty
+string and there is no job to poll. Each `bulkGet` makes one poll. A job
+may still be processing.
 
 - `SharedCountApi(apiToken, subDomain='api', timeout=30)` defaults to
   `https://api.sharedcount.com/v1.0`. The original one- and two-argument
@@ -95,7 +98,7 @@ requests in memory. Tests never require a real API key.
 
 The historical checkout import `from lib.sharedcount_api import SharedCountApi`
 is still available. Installed applications should use `from sharedcount import
-SharedCountApi`. See [architecture and release notes](docs/architecture.md)
+SharedCountApi`. See [architecture and release notes](https://github.com/sharedcount/sharedcount-python-sdk/blob/master/docs/architecture.md)
 for the endpoint map, compatibility changes and local build checks.
 
-[Release guide](https://github.com/sharedcount/sharedcount-python-sdk/blob/master/docs/RELEASING.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE)
+[Release guide](https://github.com/sharedcount/sharedcount-python-sdk/blob/master/docs/RELEASING.md) · [Changelog](https://github.com/sharedcount/sharedcount-python-sdk/blob/master/CHANGELOG.md) · [MIT license](https://github.com/sharedcount/sharedcount-python-sdk/blob/master/LICENSE)
