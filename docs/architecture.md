@@ -6,7 +6,8 @@
 `sharedcount/sharedcount_api.py`. The checkout's `lib/sharedcount_api.py`
 re-exports the same class. Only `sharedcount` goes into the wheel, avoiding
 a top-level `lib` package in the user's environment. The source distribution
-also includes the compatibility module, examples, docs and tests.
+also includes the compatibility module, examples, this architecture guide,
+the changelog and tests.
 
 1. The constructor assigns `apiToken` and `url` through their property setters.
    `getApiToken`, `setApiToken`, `getUrl` and `setUrl` remain public. The
@@ -24,6 +25,9 @@ also includes the compatibility module, examples, docs and tests.
    performs no automatic polling or application-level retries.
 
 ## Endpoints
+
+The [public API reference](https://www.sharedcount.com/api-docs/reference) shows
+v1.1 examples. This client uses the v1.0 paths below.
 
 | Public method | HTTP method and path | Query parameters | Body |
 | --- | --- | --- | --- |
